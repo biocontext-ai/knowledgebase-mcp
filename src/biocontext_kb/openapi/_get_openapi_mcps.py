@@ -29,11 +29,21 @@ async def _download_spec(client: httpx2.AsyncClient, schema: dict[str, Any]) -> 
         logger.error(f"Failed to download schema from {schema['url']}: {e}")
         return None
 
-    if schema["type"] == "json":
-        return json.loads(response.text)
-    if schema["type"] == "yaml":
-        return yaml.safe_load(response.text)
-    raise ValueError(f"Unsupported schema type: {schema['type']}")
+    try:
+        if schema["type"] == "json":
+            spec = json.loads(response.text)
+        elif schema["type"] == "yaml":
+            spec = yaml.safe_load(response.text)
+        else:
+            raise ValueError(f"Unsupported schema type: {schema['type']}")
+    except (ValueError, yaml.YAMLError) as e:
+        logger.error(f"Failed to parse schema from {schema['url']}: {e}")
+        return None
+
+    if not isinstance(spec, dict):
+        logger.error(f"Schema from {schema['url']} is not an OpenAPI document")
+        return None
+    return spec
 
 
 def _get_base_path(spec: dict[str, Any], schema: dict[str, Any]) -> str | None:
@@ -85,14 +95,21 @@ async def get_openapi_mcps(schema_config_path: Path | None = None) -> list[FastM
             logger.error(f"Base path not found in schema: {schema['url']}")
             continue
 
-        mcp = FastMCP.from_openapi(
-            openapi_spec=spec,
-            client=httpx2.AsyncClient(base_url=base_path, timeout=API_REQUEST_TIMEOUT),
-            name=schema["name"],
-            route_maps=tool_mapping,
-            version=spec.get("info", {}).get("version", "1.0.0"),
-            instructions=spec.get("info", {}).get("description", ""),
-        )
+        try:
+            mcp = FastMCP.from_openapi(
+                openapi_spec=spec,
+                client=httpx2.AsyncClient(base_url=base_path, timeout=API_REQUEST_TIMEOUT),
+                name=schema["name"],
+                route_maps=tool_mapping,
+                # Upstream APIs often return null where their spec declares a type,
+                # so strict output schemas would make valid responses fail on the client.
+                validate_output=False,
+                version=spec.get("info", {}).get("version", "1.0.0"),
+                instructions=spec.get("info", {}).get("description", ""),
+            )
+        except ValueError as e:
+            logger.error(f"Skipping invalid OpenAPI schema from {schema['url']}: {str(e)[:300]}")
+            continue
 
         if not await check_valid_mcp(mcp):
             continue
