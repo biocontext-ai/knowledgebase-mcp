@@ -20,7 +20,7 @@ def get_string_interactions(
     """
     # First resolve the protein name to a STRING ID
     try:
-        string_id = get_string_id.fn(protein_symbol=protein_symbol, species=species)
+        string_id = get_string_id(protein_symbol=protein_symbol, species=species)
 
         if not string_id or not isinstance(string_id, str):
             return {"error": f"No STRING ID found for protein: {protein_symbol}"}

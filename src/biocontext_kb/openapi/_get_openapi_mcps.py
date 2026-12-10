@@ -1,79 +1,97 @@
+import asyncio
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
-import httpx
-import requests
+import httpx2
 import yaml
-from fastmcp.server.openapi import FastMCPOpenAPI, RouteMap, RouteType
+from fastmcp import FastMCP
+from fastmcp.server.providers.openapi import MCPType, RouteMap
 
 from biocontext_kb.openapi._check_valid_mcp import check_valid_mcp
 
 logger = logging.getLogger(__name__)
 
+# Upper bound for downloading one OpenAPI spec, so a slow upstream cannot block server startup.
+SCHEMA_DOWNLOAD_TIMEOUT = httpx2.Timeout(15.0, connect=5.0)
 
-async def get_openapi_mcps() -> list[FastMCPOpenAPI]:
-    """Get the OpenAPI MCPs."""
-    schema_config_path = Path(__file__).parent / "config.yaml"
+# Timeout for the requests the generated tools send to the upstream API.
+API_REQUEST_TIMEOUT = httpx2.Timeout(30.0, connect=10.0)
+
+
+async def _download_spec(client: httpx2.AsyncClient, schema: dict[str, Any]) -> dict[str, Any] | None:
+    """Download and parse one OpenAPI spec, returning None if it cannot be used."""
+    try:
+        response = await client.get(schema["url"])
+        response.raise_for_status()
+    except httpx2.HTTPError as e:
+        logger.error(f"Failed to download schema from {schema['url']}: {e}")
+        return None
+
+    if schema["type"] == "json":
+        return json.loads(response.text)
+    if schema["type"] == "yaml":
+        return yaml.safe_load(response.text)
+    raise ValueError(f"Unsupported schema type: {schema['type']}")
+
+
+def _get_base_path(spec: dict[str, Any], schema: dict[str, Any]) -> str | None:
+    """Return the first absolute server URL of the spec, else the `base` from the schema config."""
+    servers = spec.get("servers")
+    if isinstance(servers, list) and servers and str(servers[0].get("url", "")).startswith("http"):
+        return servers[0]["url"]
+    return schema.get("base") or None
+
+
+async def get_openapi_mcps(schema_config_path: Path | None = None) -> list[FastMCP]:
+    """Build one MCP server per OpenAPI schema listed in the config.
+
+    Args:
+        schema_config_path (Path | None): Schema config file. Defaults to the bundled config.yaml.
+
+    Returns:
+        list[FastMCP]: The MCP servers whose specs could be downloaded and whose names are valid.
+    """
+    schema_config_path = schema_config_path or Path(__file__).parent / "config.yaml"
     if not schema_config_path.exists():
         raise FileNotFoundError(f"Config file {schema_config_path} not found.")
 
     schema_config = yaml.safe_load(schema_config_path.read_text(encoding="utf-8"))
-    openapi_mcps: list[FastMCPOpenAPI] = []
+    openapi_mcps: list[FastMCP] = []
 
     schemas = schema_config.get("schemas", [])
     if not schemas:
         logger.warning("No OpenAPI schemas found in the configuration.")
         return openapi_mcps
 
-    for schema in schemas:
-        # Download the OpenAPI schema from the URL if provided and parse it based on the type in the config
-        try:
-            schema_request = requests.get(schema["url"])
-            schema_request.raise_for_status()
+    async with httpx2.AsyncClient(timeout=SCHEMA_DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
+        specs = await asyncio.gather(*(_download_spec(client, schema) for schema in schemas))
 
-            if schema["type"] == "json":
-                spec = json.loads(schema_request.text)
-            elif schema["type"] == "yaml":
-                spec = yaml.safe_load(schema_request.text)
-            else:
-                raise ValueError(f"Unsupported schema type: {schema['type']}")
+    tool_mapping = [
+        RouteMap(
+            methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+            pattern=r".*",
+            mcp_type=MCPType.TOOL,
+        ),
+    ]
 
-        except requests.RequestException as e:
-            logger.error(f"Failed to download schema from {schema['url']}: {e}")
+    for schema, spec in zip(schemas, specs, strict=True):
+        if spec is None:
             continue
 
-        if (
-            isinstance(spec.get("servers", False), list)
-            and len(spec["servers"]) > 0
-            and "url" in spec["servers"][0]
-            and spec["servers"][0]["url"].startswith("http")
-        ):
-            # Use the first server URL as the base path
-            base_path = spec["servers"][0]["url"]
-        else:
-            # Use the base path from the schema config
-            base_path = schema.get("base", False)
-
+        base_path = _get_base_path(spec, schema)
         if not base_path:
             logger.error(f"Base path not found in schema: {schema['url']}")
             continue
 
-        tool_mapping = [
-            RouteMap(
-                methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-                pattern=r".*",
-                route_type=RouteType.TOOL,
-            ),
-        ]
-
-        mcp = FastMCPOpenAPI(
-            name=schema["name"],
-            version=spec.get("info", {}).get("version", "1.0.0"),
-            description=spec.get("info", {}).get("description", ""),
+        mcp = FastMCP.from_openapi(
             openapi_spec=spec,
-            client=httpx.AsyncClient(base_url=base_path),
+            client=httpx2.AsyncClient(base_url=base_path, timeout=API_REQUEST_TIMEOUT),
+            name=schema["name"],
             route_maps=tool_mapping,
+            version=spec.get("info", {}).get("version", "1.0.0"),
+            instructions=spec.get("info", {}).get("description", ""),
         )
 
         if not await check_valid_mcp(mcp):

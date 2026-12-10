@@ -45,7 +45,9 @@ async def test_get_alphafold_info_by_protein_symbol_ambiguous_symbol():
     """Test that an ambiguous symbol returns the UniProt candidates instead of a guessed structure."""
     async with Client(core_mcp) as client:
         result = (
-            await client.call_tool("get_alphafold_info_by_protein_symbol", {"protein_symbol": "CDKN2A", "species": "9606"})
+            await client.call_tool(
+                "get_alphafold_info_by_protein_symbol", {"protein_symbol": "CDKN2A", "species": "9606"}
+            )
         ).data
 
         assert "Ambiguous" in result["error"]

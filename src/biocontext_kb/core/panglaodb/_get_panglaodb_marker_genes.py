@@ -87,7 +87,8 @@ def get_panglaodb_marker_genes(
             filtered_df["official gene symbol"].fillna("").str.contains(gene_symbol, case=False, na=False)
         ]
 
-    # Convert the filtered DataFrame to a list of dictionaries
-    result = filtered_df.to_dict(orient="records")
+    # Convert the filtered DataFrame to a list of dictionaries. Missing values become None,
+    # because JSON cannot represent NaN and FastMCP rejects results that contain it.
+    result = filtered_df.astype(object).where(filtered_df.notna(), None).to_dict(orient="records")
 
     return {"markers": result}

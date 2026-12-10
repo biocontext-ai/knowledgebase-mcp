@@ -22,7 +22,7 @@ def get_human_protein_atlas_info(
 
     if gene_id is None:
         # If gene_id is not provided, fetch it using gene_symbol
-        gene_id_response = get_ensembl_id_from_gene_symbol.fn(gene_symbol=gene_symbol, species="9606")
+        gene_id_response = get_ensembl_id_from_gene_symbol(gene_symbol=gene_symbol, species="9606")
         if "ensembl_id" in gene_id_response:
             gene_id = gene_id_response["ensembl_id"]
         else:
