@@ -15,13 +15,7 @@ A Model Context Protocol (MCP) server for biomedical research that provides a st
 
 **BioContextAI Knowledgebase MCP** is an MCP server implementation for common biomedical resources, enabling agentic large language models (LLMs) to retrieve verified information and perform domain-specific tasks. Unlike previous approaches that required custom integration for each resource, BioContextAI KB MCP provides a unified access layer through the Model Context Protocol that enables interoperability between AI systems and domain-specific data sources.
 
-The Knowledgebase MCP is available both as:
-
-- An open-source software package for local hosting (see [Installation](#installation)) - **Choose this option for Claude Desktop, IDEs or your own agentic systems**
-- A remote server for setup-free integration at https://biocontext-kb.fastmcp.app/mcp (for testing purposes only, subject to fair use)
-
-> [!WARNING]
-> If possible, we encourage you to run BioContextAI Knowledgebase MCP locally to avoid rate limits and ensure the service's availability for applications that rely on remote hosting.
+You run the Knowledgebase MCP on your own computer as an open-source package (see [Installation](#installation)). It works with Claude Desktop, IDEs and your own agentic systems. We no longer offer a hosted remote server, so if you used our hosted server before, please switch to the local setup.
 
 The Knowledgebase MCP is part of the wider [BioContextAI project](https://biocontext.ai). The **BioContextAI Registry** catalogues community servers that expose biomedical databases and analysis tools, providing the community with a resource for tool discovery and distribution. The registry index can be found at: https://biocontext.ai/registry.
 

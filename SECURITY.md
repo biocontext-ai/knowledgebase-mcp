@@ -77,10 +77,7 @@ In the event of a security incident:
 
 ## Scope
 
-This security policy covers:
-
-- The Python package
-- Our remote hosted instance of the MCP server
+This security policy covers the Python package.
 
 ## Recognition
 
