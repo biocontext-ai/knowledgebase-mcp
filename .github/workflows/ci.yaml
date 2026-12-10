@@ -11,66 +11,65 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             python: "3.12"
+          - os: ubuntu-24.04
+            python: "3.14"
 
     name: Python ${{ matrix.python }}
 
-    env:
-      OS: ${{ matrix.os }}
-      PYTHON: ${{ matrix.python }}
-
     steps:
-      - uses: actions/checkout@v3
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v3
+      - uses: actions/checkout@v7
+      - name: Install uv and Python ${{ matrix.python }}
+        uses: astral-sh/setup-uv@v10
         with:
-          python-version: ${{ matrix.python-version }}
-      - uses: actions/cache@v3
-        with:
-          path: ${{ env.pythonLocation }}
-          key: ${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml') }}
-      - name: Install the latest version of uv
-        uses: astral-sh/setup-uv@v6
-        with:
-          version: "latest"
+          version: "0.13.13"
+          # Sets UV_PYTHON, so uv uses this interpreter instead of the runner's system Python.
+          python-version: ${{ matrix.python }}
+          enable-cache: true
       - name: Install dependencies
         run: |
-          uv sync
+          uv sync --locked
       - name: Lint with ruff
         run: |
-          uv run ruff check --fix --exit-non-zero-on-fix src
+          uv run ruff check src tests
       - name: Format with ruff
         run: |
-          uv run ruff format --check src
+          uv run ruff format --check src tests
       - name: Test with pytest
+        # The tests call live public APIs; reruns absorb their occasional 5xx responses.
         run: |
-          uv run pytest --cov=biocontext_kb --cov-report=term-missing --maxfail=5 -m "not no_ci"
+          uv run pytest --cov=biocontext_kb --cov-report=term-missing --maxfail=5 --reruns 2 --reruns-delay 10 -m "not no_ci"
           uv run coverage xml
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        if: matrix.python == '3.12'
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   fresh-deps:
     # uv.lock hides upstream breakage that uvx/pip users hit on a fresh resolve (#4).
     runs-on: ubuntu-24.04
-    name: Fresh dependency resolve (no lockfile)
+    name: Fresh dependency resolve (no lockfile, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - name: Install the latest version of uv
-        uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
         with:
-          version: "latest"
+          version: "0.13.13"
       - name: Install package as users do (ignores uv.lock)
         run: |
-          uv venv --python 3.12 /tmp/fresh
+          uv venv --python ${{ matrix.python }} /tmp/fresh
           uv pip install --python /tmp/fresh .
       - name: Import every tool module, including optional ones
         run: |
-          /tmp/fresh/bin/python -c "import biocontext_kb.core, biocontext_kb.core.scholarly, biocontext_kb.core.kegg"
+          /tmp/fresh/bin/python -c "import biocontext_kb.app, biocontext_kb.core, biocontext_kb.core.scholarly, biocontext_kb.core.kegg"
