@@ -2,7 +2,7 @@ import os
 
 bind = f"0.0.0.0:{os.getenv('PORT', '8000')}"
 workers = 5
-worker_class = "uvicorn.workers.UvicornWorker"
+worker_class = "uvicorn_worker.UvicornWorker"
 preload_app = True
 timeout = 120
 keepalive = 5
