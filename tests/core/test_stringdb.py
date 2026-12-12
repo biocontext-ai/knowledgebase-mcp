@@ -90,7 +90,7 @@ async def test_get_string_network_image():
 
         # Verify we get an image back
         assert result.content[0].type == "image"
-        assert result.content[0].mimeType == "image/png"
+        assert result.content[0].mime_type == "image/png"
 
 
 async def test_get_string_network_image_invalid_protein():
@@ -139,4 +139,4 @@ async def test_get_string_network_image_mouse():
 
         # Verify we get an image back
         assert result.content[0].type == "image"
-        assert result.content[0].mimeType == "image/png"
+        assert result.content[0].mime_type == "image/png"

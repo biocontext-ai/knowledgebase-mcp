@@ -27,7 +27,7 @@ def get_alphafold_info_by_protein_symbol(
     """
     # Get the UniProt Id from the protein_symbol
     try:
-        lookup = get_uniprot_id_by_protein_symbol.fn(protein_symbol, species)
+        lookup = get_uniprot_id_by_protein_symbol(protein_symbol, species)
 
         if "error" not in lookup:
             result = get_alphafold_info_by_uniprot_id(lookup["accession"])

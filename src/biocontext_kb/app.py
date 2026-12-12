@@ -14,17 +14,15 @@ logger = logging.getLogger(__name__)
 
 async def get_mcp_tools(mcp_app: FastMCP):
     """Check the MCP server for the number of tools, resources, and templates."""
-    tools = await mcp_app.get_tools()
-    resources = await mcp_app.get_resources()
-    templates = await mcp_app.get_resource_templates()
+    tools = await mcp_app.list_tools()
+    resources = await mcp_app.list_resources()
+    templates = await mcp_app.list_resource_templates()
 
-    logger.info(f"{mcp_app.name} - {len(tools)} Tool(s): {', '.join([t.name for t in tools.values()])}")
+    logger.info(f"{mcp_app.name} - {len(tools)} Tool(s): {', '.join([t.name for t in tools])}")
     logger.info(
-        f"{mcp_app.name} - {len(resources)} Resource(s): {', '.join([(r.name if r.name is not None else '') for r in resources.values()])}"
+        f"{mcp_app.name} - {len(resources)} Resource(s): {', '.join([(r.name if r.name is not None else '') for r in resources])}"
     )
-    logger.info(
-        f"{mcp_app.name} - {len(templates)} Resource Template(s): {', '.join([t.name for t in templates.values()])}"
-    )
+    logger.info(f"{mcp_app.name} - {len(templates)} Resource Template(s): {', '.join([t.name for t in templates])}")
 
 
 async def setup(mcp_app: FastMCP):
@@ -32,11 +30,14 @@ async def setup(mcp_app: FastMCP):
     logger.info("Environment: %s", os.environ.get("MCP_ENVIRONMENT"))
 
     logger.info("Setting up MCP server...")
+    namespaces: set[str] = set()
     for mcp in [core_mcp, *(await get_openapi_mcps())]:
-        await mcp_app.import_server(
-            mcp,
-            slugify(mcp.name),
-        )
+        namespace = slugify(mcp.name)
+        # Mounted servers that share a namespace would silently shadow each other's tools.
+        if namespace in namespaces:
+            raise ValueError(f"Duplicate MCP server namespace: {namespace}")
+        namespaces.add(namespace)
+        mcp_app.mount(mcp, namespace=namespace)
     logger.info("MCP server setup complete.")
 
     logger.info("Checking MCP server for valid tools...")
@@ -63,7 +64,7 @@ async def setup(mcp_app: FastMCP):
 mcp_app: FastMCP = FastMCP(
     name="BioContextAI",
     instructions="Provides access to biomedical knowledge bases.",
-    on_duplicate_tools="error",
+    on_duplicate="error",
 )
 
 app = asyncio.run(setup(mcp_app))

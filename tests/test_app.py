@@ -1,10 +1,9 @@
 import importlib
-import logging  # Added logging import
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastmcp import FastMCP
-from fastmcp.server.openapi import FastMCPOpenAPI
 
 from biocontext_kb.app import get_mcp_tools, setup
 from biocontext_kb.core import core_mcp
@@ -20,19 +19,19 @@ def mock_mcp_app():
     # Create proper mocks for tools with string names
     tool_mock = MagicMock()
     tool_mock.name = "test_tool"
-    mock_app.get_tools = AsyncMock(return_value={"test_tool": tool_mock})
+    mock_app.list_tools = AsyncMock(return_value=[tool_mock])
 
     # Create a resource mock with name attribute set to None to match the application behavior
     resource_mock = MagicMock()
     resource_mock.name = None
-    mock_app.get_resources = AsyncMock(return_value={"test_resource": resource_mock})
+    mock_app.list_resources = AsyncMock(return_value=[resource_mock])
 
     # Create template mock with string name
     template_mock = MagicMock()
     template_mock.name = "test_template"
-    mock_app.get_resource_templates = AsyncMock(return_value={"test_template": template_mock})
+    mock_app.list_resource_templates = AsyncMock(return_value=[template_mock])
 
-    mock_app.import_server = AsyncMock()
+    mock_app.mount = MagicMock()
     mock_app.http_app = MagicMock(return_value=MagicMock())
     return mock_app
 
@@ -49,9 +48,9 @@ async def test_get_mcp_tools(mock_mcp_app, caplog):
     assert "Test MCP App - 1 Resource Template(s): test_template" in caplog.text
 
     # Verify the mock functions were called
-    mock_mcp_app.get_tools.assert_called_once()
-    mock_mcp_app.get_resources.assert_called_once()
-    mock_mcp_app.get_resource_templates.assert_called_once()
+    mock_mcp_app.list_tools.assert_called_once()
+    mock_mcp_app.list_resources.assert_called_once()
+    mock_mcp_app.list_resource_templates.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -59,17 +58,17 @@ async def test_setup_development_environment(mock_mcp_app, monkeypatch):
     """Test setup function in development environment."""
     monkeypatch.setenv("MCP_ENVIRONMENT", "DEVELOPMENT")
 
-    mock_openapi_mcps = [MagicMock(spec=FastMCPOpenAPI, name="openapi_mcp")]
+    mock_openapi_mcps = [MagicMock(spec=FastMCP, name="openapi_mcp")]
 
     with patch("biocontext_kb.app.get_openapi_mcps", AsyncMock(return_value=mock_openapi_mcps)):
         result = await setup(mock_mcp_app)
 
-    # Check that import_server was called for each MCP server
-    assert mock_mcp_app.import_server.call_count == 2
-    mock_mcp_app.import_server.assert_any_call(core_mcp, slugify(core_mcp.name))
-    mock_mcp_app.import_server.assert_any_call(
+    # Check that each MCP server was mounted under its slugified name
+    assert mock_mcp_app.mount.call_count == 2
+    mock_mcp_app.mount.assert_any_call(core_mcp, namespace=slugify(core_mcp.name))
+    mock_mcp_app.mount.assert_any_call(
         mock_openapi_mcps[0],
-        slugify(mock_openapi_mcps[0].name),
+        namespace=slugify(mock_openapi_mcps[0].name),
     )
 
     # In development environment, the function should return the mcp_app directly
@@ -81,15 +80,15 @@ async def test_setup_production_environment(mock_mcp_app, monkeypatch):
     """Test setup function in production environment."""
     monkeypatch.setenv("MCP_ENVIRONMENT", "PRODUCTION")
 
-    mock_openapi_mcps = [MagicMock(spec=FastMCPOpenAPI, name="openapi_mcp")]
+    mock_openapi_mcps = [MagicMock(spec=FastMCP, name="openapi_mcp")]
     mock_http_app = MagicMock()
     mock_mcp_app.http_app.return_value = mock_http_app
 
     with patch("biocontext_kb.app.get_openapi_mcps", AsyncMock(return_value=mock_openapi_mcps)):
         _result = await setup(mock_mcp_app)
 
-    # Check that import_server was called for each MCP server
-    assert mock_mcp_app.import_server.call_count == 2
+    # Check that each MCP server was mounted
+    assert mock_mcp_app.mount.call_count == 2
 
     # Verify the Starlette app was created with the correct settings
     mock_mcp_app.http_app.assert_called_once_with(path="/mcp/", stateless_http=True)
@@ -115,3 +114,34 @@ def test_app_initialization():
 
         assert isinstance(mcp_app_arg, FastMCP)
         assert mcp_app_arg.name == "BioContextAI"
+
+
+@pytest.mark.asyncio
+async def test_setup_rejects_duplicate_namespace(mock_mcp_app, monkeypatch):
+    """Two servers with the same slug would shadow each other, so setup must fail."""
+    monkeypatch.setenv("MCP_ENVIRONMENT", "DEVELOPMENT")
+
+    duplicate = MagicMock(spec=FastMCP)
+    duplicate.name = core_mcp.name
+
+    with (
+        patch("biocontext_kb.app.get_openapi_mcps", AsyncMock(return_value=[duplicate])),
+        pytest.raises(ValueError, match="Duplicate MCP server namespace"),
+    ):
+        await setup(mock_mcp_app)
+
+
+@pytest.mark.asyncio
+async def test_core_tools_keep_namespaced_names(monkeypatch):
+    """Core tools are exposed as `bc_<function name>`, as before the FastMCP 4 migration."""
+    monkeypatch.setenv("MCP_ENVIRONMENT", "DEVELOPMENT")
+    mcp_app = FastMCP(name="BioContextAI", on_duplicate="error")
+
+    with patch("biocontext_kb.app.get_openapi_mcps", AsyncMock(return_value=[])):
+        await setup(mcp_app)
+
+    names = {tool.name for tool in await mcp_app.list_tools()}
+    core_names = {tool.name for tool in await core_mcp.list_tools()}
+
+    assert names == {f"bc_{name}" for name in core_names}
+    assert "bc_get_string_id" in names

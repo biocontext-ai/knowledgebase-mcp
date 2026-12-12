@@ -20,8 +20,8 @@ def get_string_similarity_scores(
     """
     # Resolve both protein symbols to STRING IDs
     try:
-        string_id1 = get_string_id.fn(protein_symbol=protein_symbol, species=species)
-        string_id2 = get_string_id.fn(protein_symbol=protein_symbol_comparison, species=species)
+        string_id1 = get_string_id(protein_symbol=protein_symbol, species=species)
+        string_id2 = get_string_id(protein_symbol=protein_symbol_comparison, species=species)
 
         if not all(isinstance(string_id, str) for string_id in [string_id1, string_id2]):
             return {"error": "Could not extract STRING IDs"}
