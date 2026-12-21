@@ -1,5 +1,6 @@
 import json
 
+import pytest
 import pytest_asyncio  # noqa: F401
 from fastmcp import Client
 
@@ -66,6 +67,27 @@ async def test_count_drugs_by_field():
         assert "error" not in result or "results" in result
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "products.dosage_form",
+        "products.route",
+        "products.active_ingredients.name",
+        "openfda.route",
+        "openfda.substance_name",
+    ],
+)
+async def test_count_drugs_by_field_text_fields(field):
+    """Test that count_drugs_by_field counts text fields, which openFDA only counts through .exact."""
+    async with Client(core_mcp) as client:
+        result_text = await client.call_tool("count_drugs_by_field", {"field": field, "limit": 5})
+        result = json.loads(result_text.content[0].text)
+
+        assert "error" not in result
+        assert result["results"]
+        assert all("term" in item and "count" in item for item in result["results"])
+
+
 async def test_get_drug_statistics():
     """Test the get_drug_statistics function."""
     async with Client(core_mcp) as client:
@@ -73,27 +95,28 @@ async def test_get_drug_statistics():
         result = json.loads(result_text.content[0].text)
 
         assert isinstance(result, dict)
-        # Should have multiple statistics sections
-        if "error" not in result:
-            assert any(
-                key in result for key in ["top_sponsors", "dosage_forms", "administration_routes", "marketing_statuses"]
-            )
+        assert "error" not in result
+        for key in ["top_sponsors", "dosage_forms", "administration_routes", "marketing_statuses"]:
+            assert result[key]["results"]
+        assert "TABLET" in [item["term"] for item in result["dosage_forms"]["results"]]
+        assert "ORAL" in [item["term"] for item in result["administration_routes"]["results"]]
 
 
-async def test_get_available_pharmacologic_classes():
-    """Test the get_available_pharmacologic_classes function."""
+@pytest.mark.parametrize("class_type", ["epc", "moa", "pe", "cs"])
+async def test_get_available_pharmacologic_classes(class_type):
+    """Test the get_available_pharmacologic_classes function for every class type."""
     async with Client(core_mcp) as client:
-        result_text = await client.call_tool("get_available_pharmacologic_classes", {"class_type": "epc", "limit": 10})
+        result_text = await client.call_tool(
+            "get_available_pharmacologic_classes", {"class_type": class_type, "limit": 10}
+        )
         result = json.loads(result_text.content[0].text)
 
         assert isinstance(result, dict)
-        if "error" not in result:
-            assert "available_classes" in result
-            assert "class_type" in result
-            assert "total_found" in result
-        else:
-            # API might return an error, which is acceptable
-            assert "error" in result
+        assert "error" not in result
+        assert result["class_type"] == class_type
+        assert result["field"] == f"openfda.pharm_class_{class_type}"
+        assert result["available_classes"]
+        assert result["total_found"] == len(result["available_classes"])
 
 
 async def test_search_drugs_by_therapeutic_class():

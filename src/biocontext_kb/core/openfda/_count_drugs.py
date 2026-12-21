@@ -24,18 +24,17 @@ def count_drugs_by_field(
     Returns:
         dict: Results array with term and count for each unique value or error message.
     """
-    # If field is an array, use .exact for correct counting
+    # openFDA answers HTTP 500 when asked to count a text field and needs its .exact subfield instead.
+    # This holds for every openfda.* field and for the products.* fields listed below.
+    # Fields such as sponsor_name count as they are and return 404 with .exact, so they are not listed.
     array_fields = [
-        "openfda.brand_name",
-        "openfda.generic_name",
-        "openfda.manufacturer_name",
-        "openfda.pharm_class_epc",
-        "openfda.pharm_class_moa",
-        "openfda.pharm_class_pe",
-        "openfda.pharm_class_cs",
+        "products.active_ingredients.name",
         "products.brand_name",
+        "products.dosage_form",
+        "products.route",
     ]
-    count_field = field + ".exact" if field in array_fields and not field.endswith(".exact") else field
+    needs_exact = field.startswith("openfda.") or field in array_fields
+    count_field = field + ".exact" if needs_exact and not field.endswith(".exact") else field
     url_params = {"count": count_field, "limit": limit}
 
     # Add search filter if provided
@@ -63,23 +62,23 @@ def get_drug_statistics() -> dict:
     statistics = {}
 
     try:
-        # Get top sponsors
+        # Get top sponsors (counted as it is; openFDA returns 404 for sponsor_name.exact)
         base_url = "https://api.fda.gov/drug/drugsfda.json"
         sponsors_response = requests.get(base_url, params={"count": "sponsor_name", "limit": 10})  # type: ignore
         sponsors_response.raise_for_status()
         statistics["top_sponsors"] = sponsors_response.json()
 
-        # Get dosage forms
-        dosage_response = requests.get(base_url, params={"count": "products.dosage_form", "limit": 15})  # type: ignore
+        # Get dosage forms (dosage_form and route are text fields, which openFDA counts only through .exact)
+        dosage_response = requests.get(base_url, params={"count": "products.dosage_form.exact", "limit": 15})  # type: ignore
         dosage_response.raise_for_status()
         statistics["dosage_forms"] = dosage_response.json()
 
         # Get routes of administration
-        routes_response = requests.get(base_url, params={"count": "products.route", "limit": 15})  # type: ignore
+        routes_response = requests.get(base_url, params={"count": "products.route.exact", "limit": 15})  # type: ignore
         routes_response.raise_for_status()
         statistics["administration_routes"] = routes_response.json()
 
-        # Get marketing statuses
+        # Get marketing statuses (counted as it is, like sponsor_name)
         status_response = requests.get(base_url, params={"count": "products.marketing_status", "limit": 10})  # type: ignore
         status_response.raise_for_status()
         statistics["marketing_statuses"] = status_response.json()

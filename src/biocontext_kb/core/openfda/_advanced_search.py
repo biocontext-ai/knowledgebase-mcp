@@ -34,9 +34,10 @@ def get_available_pharmacologic_classes(
 
     field = class_field_mapping[class_type.lower()]
 
-    # Use the count endpoint to get unique values
+    # Use the count endpoint to get unique values. The pharm_class fields are text fields,
+    # which openFDA only counts through their .exact subfield (it answers HTTP 500 otherwise).
     base_url = "https://api.fda.gov/drug/drugsfda.json"
-    params: Any = {"count": field, "limit": limit}
+    params: Any = {"count": field + ".exact", "limit": limit}
 
     try:
         response = requests.get(base_url, params=params)
