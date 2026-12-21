@@ -25,21 +25,16 @@ def count_drugs_by_field(
         dict: Results array with term and count for each unique value or error message.
     """
     # openFDA answers HTTP 500 when asked to count a text field and needs its .exact subfield instead.
+    # This holds for every openfda.* field and for the products.* fields listed below.
     # Fields such as sponsor_name count as they are and return 404 with .exact, so they are not listed.
     array_fields = [
-        "openfda.brand_name",
-        "openfda.generic_name",
-        "openfda.manufacturer_name",
-        "openfda.pharm_class_epc",
-        "openfda.pharm_class_moa",
-        "openfda.pharm_class_pe",
-        "openfda.pharm_class_cs",
         "products.active_ingredients.name",
         "products.brand_name",
         "products.dosage_form",
         "products.route",
     ]
-    count_field = field + ".exact" if field in array_fields and not field.endswith(".exact") else field
+    needs_exact = field.startswith("openfda.") or field in array_fields
+    count_field = field + ".exact" if needs_exact and not field.endswith(".exact") else field
     url_params = {"count": count_field, "limit": limit}
 
     # Add search filter if provided

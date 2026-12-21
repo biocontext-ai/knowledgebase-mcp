@@ -67,7 +67,16 @@ async def test_count_drugs_by_field():
         assert "error" not in result or "results" in result
 
 
-@pytest.mark.parametrize("field", ["products.dosage_form", "products.route", "products.active_ingredients.name"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "products.dosage_form",
+        "products.route",
+        "products.active_ingredients.name",
+        "openfda.route",
+        "openfda.substance_name",
+    ],
+)
 async def test_count_drugs_by_field_text_fields(field):
     """Test that count_drugs_by_field counts text fields, which openFDA only counts through .exact."""
     async with Client(core_mcp) as client:
